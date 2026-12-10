@@ -22,7 +22,8 @@
   "scripts": {
     "test:sdk": "@php tests/alipay-sdk-smoke.php",
     "test:qrcode": "@php tests/qrcode-generator-smoke.php",
-    "test:localization": "@php tests/localization-smoke.php"
+    "test:localization": "@php tests/localization-smoke.php",
+    "test:callback-security": "@php tests/callback-security-smoke.php"
   },
   "require-dev": {
   }

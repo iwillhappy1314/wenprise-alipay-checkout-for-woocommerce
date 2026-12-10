@@ -7,7 +7,7 @@ Requires at least: 4.7
 Tested up to: 7.0
 WC requires at least: 3.6
 WC tested up to: 9.1
-Stable tag: 3.1.2
+Stable tag: 3.1.3
 License: GPL-2.0+
 
 
@@ -70,6 +70,11 @@ Email: amos@wpcio.com
 * payment
 
 ## Changelog ##
+
+### 3.1.3 ###
+* 增强支付宝同步/异步回调安全校验，验签与 app_id 校验前置，阻止未授权请求泄露订单凭据
+* 增强回调及前端订单查询接口参数类型与异常处理安全性
+* 新增回调安全回归测试
 
 ### 3.1.2 ###
 * 将支付宝官方 V2 SDK 更新至 alipay-sdk-PHP-4.20.1435.ALL

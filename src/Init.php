@@ -135,10 +135,14 @@ class Init {
 	function modify_pay_button_html( $html ) {
 		global $wp;
 
-		$order_id    = $wp->query_vars[ 'order-pay' ];
-		$order       = wc_get_order( $order_id );
+		$order_id = isset( $wp->query_vars[ 'order-pay' ] ) ? absint( $wp->query_vars[ 'order-pay' ] ) : 0;
+		if ( ! $order_id ) {
+			return $html;
+		}
 
-		if ( ! $order instanceof \WC_Order ) {
+		$order = wc_get_order( $order_id );
+
+		if ( ! $order instanceof \WC_Order || $order->get_payment_method() !== WENPRISE_ALIPAY_WOOCOMMERCE_ID ) {
 			return $html;
 		}
 

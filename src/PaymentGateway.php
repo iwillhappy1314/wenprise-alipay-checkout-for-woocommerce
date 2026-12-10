@@ -1141,14 +1141,34 @@ class PaymentGateway extends \WC_Payment_Gateway {
 
 
 	/**
-	 * 校验支付宝服务端通知签名
+	 * 校验支付宝同步返回或服务端通知签名
 	 *
 	 * @param array $request_data 请求数据
 	 *
 	 * @return bool
 	 */
 	private function verify_alipay_request( array $request_data ): bool {
-		if ( empty( $request_data[ 'sign' ] ) ) {
+		if ( empty( $request_data[ 'sign' ] ) || ! is_string( $request_data[ 'sign' ] ) ) {
+			return false;
+		}
+
+		// 拒绝包含非标量值的请求，避免 PHP 8 在 SDK 验签拼接时抛出 TypeError。
+		foreach ( $request_data as $value ) {
+			if ( null !== $value && ! is_scalar( $value ) ) {
+				return false;
+			}
+		}
+
+		// 校验回调所属应用 ID，防止使用其他支付宝应用的合法签名跨应用重放。
+		$expected_app_id = trim( (string) $this->app_id );
+		$callback_app_id = '';
+		if ( isset( $request_data[ 'app_id' ] ) ) {
+			$callback_app_id = trim( (string) $request_data[ 'app_id' ] );
+		} elseif ( isset( $request_data[ 'auth_app_id' ] ) ) {
+			$callback_app_id = trim( (string) $request_data[ 'auth_app_id' ] );
+		}
+
+		if ( $expected_app_id === '' || $callback_app_id === '' || ! hash_equals( $expected_app_id, $callback_app_id ) ) {
 			return false;
 		}
 
@@ -1156,7 +1176,7 @@ class PaymentGateway extends \WC_Payment_Gateway {
 			$gateway = $this->get_gateway();
 
 			return (bool) $gateway->rsaCheckV1( $request_data, $this->alipay_public_key, 'RSA2' );
-		} catch ( \Exception $e ) {
+		} catch ( \Throwable $e ) {
 			$this->log( 'Alipay signature verification exception: ' . $e->getMessage() );
 
 			return false;
@@ -1170,35 +1190,49 @@ class PaymentGateway extends \WC_Payment_Gateway {
 	 */
 	public function listen_return_notify() {
 
-		$request_data = $this->get_alipay_request_data();
+		$request_method = (string) ( $_SERVER[ 'REQUEST_METHOD' ] ?? '' );
+		$request_data   = $this->get_alipay_request_data();
 
 		$this->log( 'Alipay notify/return request data: ' . wp_json_encode( $request_data, JSON_UNESCAPED_UNICODE ) );
 
-		if ( ! empty( $request_data[ 'out_trade_no' ] ) ) {
+		// 必须在读取订单和生成含 order key 的跳转地址前完成验签。
+		if ( ! $this->verify_alipay_request( $request_data ) ) {
+			$this->log( 'Alipay signature verification failed.' );
+
+			if ( $request_method !== 'POST' ) {
+				status_header( 403 );
+			}
+
+			echo 'fail';
+			exit;
+		}
+
+		if ( ! empty( $request_data[ 'out_trade_no' ] ) && is_string( $request_data[ 'out_trade_no' ] ) ) {
 
 			$out_trade_no = wc_clean( $request_data[ 'out_trade_no' ] );
 			$order        = $this->get_order_by_out_trade_no( $out_trade_no );
 
 			if ( ! $order instanceof \WC_Order ) {
-                $this->log( 'Order not found for out_trade_no: ' . $out_trade_no );
-			}
+				$this->log( 'Order not found for out_trade_no: ' . $out_trade_no );
 
-			$is_signature_valid = $this->verify_alipay_request( $request_data );
-			if ( ! $is_signature_valid ) {
-                $this->log( 'Alipay signature verification failed.' );
-			}
-
-			if ( ! $order instanceof \WC_Order || ! $is_signature_valid ) {
-				if ( $_SERVER[ 'REQUEST_METHOD' ] === 'POST' ) {
+				if ( $request_method === 'POST' ) {
 					echo 'fail';
 					exit;
 				}
 
-				if ( $order instanceof \WC_Order ) {
-					wp_safe_redirect( $this->get_order_return_fallback_url( $order ) );
-				} else {
-					wp_safe_redirect( wc_get_checkout_url() );
+				wp_safe_redirect( wc_get_checkout_url() );
+				exit;
+			}
+
+			if ( $order->get_payment_method() !== $this->id ) {
+				$this->log( 'Order payment method mismatch for out_trade_no: ' . $out_trade_no );
+
+				if ( $request_method === 'POST' ) {
+					echo 'fail';
+					exit;
 				}
+
+				wp_safe_redirect( wc_get_checkout_url() );
 				exit;
 			}
 
@@ -1225,7 +1259,7 @@ class PaymentGateway extends \WC_Payment_Gateway {
                     $this->log( 'Alipay payment verified successfully for order: ' . $order->get_id() );
 					$this->complete_order( $order, $result->trade_no );
 
-					if ( $_SERVER[ 'REQUEST_METHOD' ] === 'POST' ) {
+					if ( $request_method === 'POST' ) {
 						echo 'success';
 						exit;
 					} else {
@@ -1233,7 +1267,7 @@ class PaymentGateway extends \WC_Payment_Gateway {
 						exit;
 					}
 				} else {
-					if ( $_SERVER[ 'REQUEST_METHOD' ] === 'POST' ) {
+					if ( $request_method === 'POST' ) {
 						echo 'fail';
 						exit;
 					} else {
@@ -1252,9 +1286,16 @@ class PaymentGateway extends \WC_Payment_Gateway {
 				}
 
                 $this->log( $error );
-				wp_die( $error );
+				wp_die( esc_html( $error ) );
 			}
 		}
+
+		if ( $request_method !== 'POST' ) {
+			status_header( 400 );
+		}
+
+		echo 'fail';
+		exit;
 
 	}
 
@@ -1268,7 +1309,7 @@ class PaymentGateway extends \WC_Payment_Gateway {
 		$this->verify_order_action_nonce();
 
 		$order_id  = isset( $_POST[ 'order_id' ] ) ? absint( wp_unslash( $_POST[ 'order_id' ] ) ) : 0;
-		$order_key = isset( $_POST[ 'order_key' ] ) ? wc_clean( wp_unslash( $_POST[ 'order_key' ] ) ) : '';
+		$order_key = isset( $_POST[ 'order_key' ] ) && is_string( $_POST[ 'order_key' ] ) ? wc_clean( wp_unslash( $_POST[ 'order_key' ] ) ) : '';
 
 		if ( ! $order_id ) {
 			wp_send_json_error( __( 'Invalid order.', 'wenprise-alipay-checkout-for-woocommerce' ) );
@@ -1318,7 +1359,7 @@ class PaymentGateway extends \WC_Payment_Gateway {
 		$this->verify_order_action_nonce();
 
 		$order_id  = isset( $_POST[ 'order_id' ] ) ? absint( wp_unslash( $_POST[ 'order_id' ] ) ) : 0;
-		$order_key = isset( $_POST[ 'order_key' ] ) ? wc_clean( wp_unslash( $_POST[ 'order_key' ] ) ) : '';
+		$order_key = isset( $_POST[ 'order_key' ] ) && is_string( $_POST[ 'order_key' ] ) ? wc_clean( wp_unslash( $_POST[ 'order_key' ] ) ) : '';
 
 		if ( ! $order_id ) {
 			wp_send_json_error( __( 'Invalid order.', 'wenprise-alipay-checkout-for-woocommerce' ) );

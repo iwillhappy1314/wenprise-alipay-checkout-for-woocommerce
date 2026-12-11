@@ -217,7 +217,7 @@ class PaymentGateway extends \WC_Payment_Gateway {
 				'title'       => __( 'Enable Alipay Sandbox Mode', 'wenprise-alipay-checkout-for-woocommerce' ),
 				'label'       => __( 'Enable Alipay Sandbox Mode', 'wenprise-alipay-checkout-for-woocommerce' ),
 				'type'        => 'checkbox',
-				'description' => sprintf( __( 'Alipay sandbox can be used to test payments. Sign up for an account <a target="_blank" href="%s">here</a>', 'wenprise-alipay-checkout-for-woocommerce' ), 'https://sandbox.Alipay.com' ),
+				'description' => sprintf( __( 'Alipay sandbox can be used to test payments. Sign up for an account <a target="_blank" href="%s">here</a>', 'wenprise-alipay-checkout-for-woocommerce' ), 'https://open.alipay.com/develop/sandbox/app' ),
 				'default'     => 'no',
 			],
 			'title'                       => [
@@ -425,10 +425,12 @@ class PaymentGateway extends \WC_Payment_Gateway {
 	 */
 	private function get_gateway_url(): string {
 		if ( $this->is_sandbox_mod ) {
-			return 'https://openapi.alipaydev.com/gateway.do';
+			$gateway_url = 'https://openapi-sandbox.dl.alipaydev.com/gateway.do';
+		} else {
+			$gateway_url = 'https://openapi.alipay.com/gateway.do';
 		}
 
-		return 'https://openapi.alipay.com/gateway.do';
+		return (string) apply_filters( 'wenprise_alipay_gateway_url', $gateway_url, $this->is_sandbox_mod );
 	}
 
 

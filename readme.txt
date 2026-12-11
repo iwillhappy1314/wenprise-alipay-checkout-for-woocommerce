@@ -7,7 +7,7 @@ Requires at least: 4.7
 Tested up to: 7.0
 WC requires at least: 3.6
 WC tested up to: 9.1
-Stable tag: 3.1.3
+Stable tag: 3.1.4
 License: GPL-2.0+
 
 
@@ -65,11 +65,29 @@ Email: amos@wpcio.com
 ### 支持在微信中使用吗？###
 因为微信无耻的屏蔽掉了支付宝支付，所以本插件不支持在微信中使用，在微信中支付时，插件会自动屏蔽掉自己，以免不能支付带来不好的用户体验。
 
+### 如何自定义支付宝网关地址（例如沙箱或代理地址）？ ###
+可以通过 `wenprise_alipay_gateway_url` Filter 修改插件使用的支付宝网关地址，该钩子会传入当前网关地址 `$gateway_url` 以及是否为沙箱模式 `$is_sandbox_mod`：
+
+``
+add_filter( 'wenprise_alipay_gateway_url', function ( $gateway_url, $is_sandbox_mod ) {
+	if ( $is_sandbox_mod ) {
+		return 'https://openapi-sandbox.dl.alipaydev.com/gateway.do';
+	}
+
+	return $gateway_url;
+}, 10, 2 );
+``
+
 ## Screenshots ##
 * Setting
 * payment
 
 ## Changelog ##
+
+### 3.1.4 ###
+* 更新支付宝沙箱网关地址为新版 `https://openapi-sandbox.dl.alipaydev.com/gateway.do`
+* 更新后台设置中的支付宝沙箱控制台链接
+* 新增 `wenprise_alipay_gateway_url` Filter，支持自定义支付宝正式或沙箱网关地址
 
 ### 3.1.3 ###
 * 增强支付宝同步/异步回调安全校验，验签与 app_id 校验前置，阻止未授权请求泄露订单凭据

@@ -3,13 +3,65 @@ on:
   push:
     branches:
       - master
+    paths:
+      - 'readme.txt'
+      - '.wordpress-org/**'
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   master:
     name: Push to master
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check if push only touches readme/assets
+        id: check
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null || ! git cat-file -e "${AFTER_SHA}^{commit}" 2>/dev/null; then
+            echo "::notice::Base commit unavailable; skipping automatic readme/asset-only deploy."
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed_files=()
+          while IFS= read -r -d '' file; do
+            changed_files+=("$file")
+          done < <(git diff -z --no-renames --name-only "$BEFORE_SHA" "$AFTER_SHA")
+
+          if [ "${#changed_files[@]}" -eq 0 ]; then
+            echo "::notice::No changed files detected; skipping deploy."
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          for file in "${changed_files[@]}"; do
+            case "$file" in
+              readme.txt|.wordpress-org/*)
+                ;;
+              *)
+                printf '::notice::Push includes non-readme/asset file (%s); skipping readme/asset-only deploy.\n' "$file"
+                echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
+          done
+
+          echo "should_deploy=true" >> "$GITHUB_OUTPUT"
       - name: WordPress.org plugin asset/readme update
+        if: steps.check.outputs.should_deploy == 'true'
         uses: 10up/action-wordpress-plugin-asset-update@stable
         env:
           SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
